@@ -90,5 +90,30 @@ else
   fail "installed helper is the pre-authentication bytes, not the swapped file (rc=$rc)" "$out"
 fi
 
+# ---- over-long Proton download names are warned about, still chmod'd
+mkdir -p "$WORK/dest-long/etc/wireguard"
+# Dummy interface-only file; never a real private key.
+printf '[Interface]\nAddress = 10.2.0.2/32\nDNS = 10.2.0.1\n' >"$WORK/dest-long/etc/wireguard/protonvpn_someone-ES-74.conf"
+printf '[Interface]\nAddress = 10.2.0.2/32\n' >"$WORK/dest-long/etc/wireguard/omarchy-US.conf"
+out=$(cd "$ROOT" && DESTDIR="$WORK/dest-long" PATH="$WORK/shims:$PATH" ./install.sh --yes 2>&1)
+rc=$?
+if (( rc == 0 )); then pass "install.sh completes with a mix of long and short configs"; else fail "install.sh completes with a mix of long and short configs (rc=$rc)" "$out"; fi
+if grep -qE 'protonvpn_someone-ES-74.conf is [0-9]+ characters' <<<"$out" && grep -q 'sudo mv /etc/wireguard/protonvpn_someone-ES-74.conf /etc/wireguard/omarchy-ES.conf' <<<"$out"; then
+  pass "install.sh warns on over-long Proton names and suggests omarchy-ES"
+else
+  fail "install.sh warns on over-long Proton names and suggests omarchy-ES" "$out"
+fi
+if grep -q 'omarchy-US.conf is' <<<"$out"; then
+  fail "install.sh must not warn about a legal 10-character name" "$out"
+else
+  pass "install.sh does not warn about a legal 10-character name"
+fi
+long_mode=$(stat -c %a "$WORK/dest-long/etc/wireguard/protonvpn_someone-ES-74.conf")
+if [[ $long_mode == 640 ]]; then
+  pass "over-long configs are still chmod'd to 640"
+else
+  fail "over-long configs are still chmod'd to 640" "mode=$long_mode"
+fi
+
 if (( failures > 0 )); then echo "$failures failure(s)"; exit 1; fi
 echo "all install checks passed"

@@ -1,5 +1,5 @@
 #!/bin/bash
-# protonvpn-wg-toggle up|down <config-name>
+# protonvpn-wg-toggle up|down <config-name> [omarchy|proton]
 #
 # The single command the protonvpn-omarchy-wg sudoers rule grants to wheel.
 # install.sh copies it to /usr/local/lib/protonvpn-omarchy-wg/ as root:root 755.
@@ -8,15 +8,25 @@
 # treats any argument containing "/" as a config *path* and runs that file's
 # PreUp/PostUp/PreDown/PostDown hooks with bash as root. This wrapper only
 # ever forwards a plain interface name that resolves to a root-owned,
-# non-writable config inside /etc/wireguard, so the caller can choose which
-# of the administrator's tunnels to toggle and nothing else.
+# non-writable config inside /etc/wireguard (or a helper-written copy of
+# that same file under /run), so the caller can choose which of the
+# administrator's tunnels to toggle and nothing else.
+#
+# DNS mode (default omarchy):
+#   omarchy — strip DNS=/DNSSearch= so wg-quick never calls resolvconf, and
+#             systemd-resolved keeps the provider Omarchy already configured
+#             (Cloudflare, Google, DHCP, or custom via `omarchy setup dns`).
+#   proton  — same strip (so resolv.conf is untouched), then resolvectl dns
+#             on the tunnel with the servers from the original DNS= line.
+# Either way the WireGuard tunnel and AllowedIPs are unchanged.
 #
 # Exit codes: 64 bad request, 66 no such config, 77 config not trusted,
-# otherwise wg-quick's own.
+# otherwise wg-quick's own (or 1 if Proton DNS could not be applied).
 set -euo pipefail
 
 CONFIG_DIR=/etc/wireguard
 WG_QUICK=/usr/bin/wg-quick
+RUNTIME_DIR=/run/protonvpn-omarchy-wg
 
 refuse() {
   local code=$1
@@ -25,27 +35,107 @@ refuse() {
   exit "$code"
 }
 
-(( $# == 2 )) || refuse 64 "usage: protonvpn-wg-toggle up|down <config-name>"
+# Drop DNS= / DNSSearch= assignment lines. Comments such as "# DNS = ..." stay.
+# wg-quick treats those keys case-insensitively and shells out to resolvconf
+# whenever they are present, which on Omarchy fights systemd-resolved.
+strip_dns_lines() {
+  awk 'BEGIN { IGNORECASE = 1 }
+    /^[[:space:]]*(DNS|DNSSearch)[[:space:]]*=/ { next }
+    { print }' "$1"
+}
 
-action=$1
-name=$2
+# Space-separated DNS *server* addresses from [Interface] DNS= lines, using
+# the same IP-vs-search split as wg-quick (dotted-decimal or contains ":").
+dns_servers_from_conf() {
+  awk 'BEGIN { IGNORECASE = 1 }
+    /^[[:space:]]*\[/ { iface = 0 }
+    /^[[:space:]]*\[Interface\]/ { iface = 1; next }
+    iface && /^[[:space:]]*DNS[[:space:]]*=/ {
+      line = $0
+      sub(/^[^=]*=[[:space:]]*/, "", line)
+      sub(/[[:space:]]*(#.*)$/, "", line)
+      n = split(line, a, /[[:space:]]*,[[:space:]]*|[[:space:]]+/)
+      for (i = 1; i <= n; i++) {
+        if (a[i] ~ /^[0-9.]+$/ || a[i] ~ /:/) printf "%s ", a[i]
+      }
+    }' "$1"
+}
 
-case $action in
-  up | down) ;;
-  *) refuse 64 "refusing action '$action' (only up|down)" ;;
-esac
+prepare_runtime_conf() {
+  # Unprivileged invocations (the unit tests) never write /run; fall back
+  # to the original name and let wg-quick fail "must be root".
+  if [[ $EUID -ne 0 ]]; then
+    runtime_conf=$name
+    return 0
+  fi
+  install -d -o root -g root -m 700 "$RUNTIME_DIR"
+  runtime_conf="$RUNTIME_DIR/$name.conf"
+  umask 077
+  strip_dns_lines "$config" >"$runtime_conf"
+  chown root:root "$runtime_conf"
+  chmod 600 "$runtime_conf"
+}
 
-# Interface names are at most 15 bytes (IFNAMSIZ - 1). No leading "-" or ".",
-# no "/", no whitespace: anything else is not a name and never reaches wg-quick.
-[[ $name =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$ ]] || refuse 64 "refusing config name '$name'"
+apply_proton_dns() {
+  local -a servers=()
+  local out
+  out=$(dns_servers_from_conf "$config")
+  read -r -a servers <<<"$out"
+  (( ${#servers[@]} )) || return 0
+  command -v resolvectl >/dev/null || {
+    printf 'protonvpn-wg-toggle: resolvectl not found (needed for Proton DNS)\n' >&2
+    return 1
+  }
+  resolvectl dns "$name" "${servers[@]}"
+  resolvectl domain "$name" '~.'
+}
 
-config="$CONFIG_DIR/$name.conf"
-[[ -f $config ]] || refuse 66 "no such config: $config"
+main() {
+  (( $# == 2 || $# == 3 )) || refuse 64 "usage: protonvpn-wg-toggle up|down <config-name> [omarchy|proton]"
 
-# Only root may author what wg-quick executes as root.
-owner=$(stat -c %u -- "$config")
-mode=$(stat -c %a -- "$config")
-[[ $owner == 0 ]] || refuse 77 "refusing $config: not owned by root"
-(( (8#$mode & 8#022) == 0 )) || refuse 77 "refusing $config: writable by group or others"
+  local action=$1 name=$2 dns_mode
+  dns_mode=${3:-omarchy}
+  dns_mode=${dns_mode,,}
 
-exec "$WG_QUICK" "$action" "$name"
+  case $action in
+    up | down) ;;
+    *) refuse 64 "refusing action '$action' (only up|down)" ;;
+  esac
+
+  case $dns_mode in
+    omarchy | proton) ;;
+    *) refuse 64 "refusing dns mode '$dns_mode' (only omarchy|proton)" ;;
+  esac
+
+  # Interface names are at most 15 bytes (IFNAMSIZ - 1). No leading "-" or ".",
+  # no "/", no whitespace: anything else is not a name and never reaches wg-quick.
+  [[ $name =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$ ]] || refuse 64 "refusing config name '$name'"
+
+  config="$CONFIG_DIR/$name.conf"
+  [[ -f $config ]] || refuse 66 "no such config: $config"
+
+  # Only root may author what wg-quick executes as root.
+  local owner mode
+  owner=$(stat -c %u -- "$config")
+  mode=$(stat -c %a -- "$config")
+  [[ $owner == 0 ]] || refuse 77 "refusing $config: not owned by root"
+  (( (8#$mode & 8#022) == 0 )) || refuse 77 "refusing $config: writable by group or others"
+
+  local runtime_conf
+  prepare_runtime_conf
+
+  if [[ $action == up && $dns_mode == proton && $EUID -eq 0 ]]; then
+    "$WG_QUICK" up "$runtime_conf"
+    if ! apply_proton_dns; then
+      "$WG_QUICK" down "$runtime_conf" || true
+      refuse 1 "failed to apply Proton DNS via resolvectl"
+    fi
+    return 0
+  fi
+
+  exec "$WG_QUICK" "$action" "$runtime_conf"
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi

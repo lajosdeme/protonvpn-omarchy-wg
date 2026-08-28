@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.lajosdeme.protonvpn-wireguard",
   "name": "Proton VPN (WireGuard)",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "author": "lajosdeme",
   "license": "MIT",
   "description": "Connect to Proton VPN through your own WireGuard configs in /etc/wireguard. Works on the Free plan: pick any country you have a config for. Status and live tunnel stats in the bar.",
@@ -20,7 +20,8 @@
     "defaultSection": "right",
     "defaults": {
       "configDir": "/etc/wireguard",
-      "refreshIntervalSec": 15
+      "refreshIntervalSec": 15,
+      "dns": "Omarchy"
     },
     "schema": [
       {
@@ -37,6 +38,14 @@
         "max": 300,
         "step": 1,
         "defaultValue": 15
+      },
+      {
+        "key": "dns",
+        "type": "enum",
+        "label": "DNS while connected",
+        "options": ["Omarchy", "Proton"],
+        "defaultValue": "Omarchy",
+        "description": "Omarchy keeps systemd-resolved (Cloudflare, Google, DHCP, or custom via omarchy setup dns). Proton uses the DNS servers from the WireGuard config. The tunnel is the same either way; reconnect to apply a change."
       }
     ]
   }

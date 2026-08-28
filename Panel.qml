@@ -21,6 +21,13 @@ Panel {
 
   readonly property string configDir: String(root.setting("configDir", "/etc/wireguard"))
   readonly property int refreshIntervalSec: Math.max(3, Number(root.setting("refreshIntervalSec", 15)) || 15)
+  // "Omarchy" keeps systemd-resolved (Cloudflare/Google/DHCP/custom).
+  // "Proton" uses the DNS = servers from the WireGuard config via resolvectl.
+  // The tunnel itself is the same either way.
+  readonly property string dnsMode: {
+    var v = String(root.setting("dns", "Omarchy")).toLowerCase()
+    return v === "proton" ? "proton" : "omarchy"
+  }
   readonly property string stateFile: Quickshell.env("HOME") + "/.local/state/protonvpn-omarchy-wg/last"
   // The only privileged command. install.sh puts this root-owned wrapper in
   // place and grants it (and nothing else) to wheel via sudoers; it accepts
@@ -107,10 +114,10 @@ Panel {
     root.pendingAction = "connect"
     root.pendingName = target
     actionProc.command = ["bash", "-c",
-      'set -e; helper="$1"; cur="$2"; target="$3"; '
+      'set -e; helper="$1"; cur="$2"; target="$3"; dns="$4"; '
       + 'if [ -n "$cur" ] && [ "$cur" != "$target" ]; then sudo -n "$helper" down "$cur"; fi; '
-      + 'if [ "$cur" != "$target" ]; then sudo -n "$helper" up "$target"; fi',
-      "bash", root.toggleHelper, root.activeName, target]
+      + 'if [ "$cur" != "$target" ]; then sudo -n "$helper" up "$target" "$dns"; fi',
+      "bash", root.toggleHelper, root.activeName, target, root.dnsMode]
     actionProc.running = true
   }
 
@@ -232,7 +239,9 @@ Panel {
       if (exitCode !== 0) {
         var msg = Model.lastMessageLine(actionStderr.text) || Model.lastMessageLine(actionStdout.text)
           || ("wg-quick failed (exit " + exitCode + ")")
-        if (/password is required|a terminal is required|command not found|No such file|not allowed to execute/i.test(msg)) {
+        // sudo -n / helper failures only — not wg-quick's own
+        // "resolvconf: command not found" (or locale equivalents).
+        if (/password is required|a terminal is required|not allowed to execute|sudo:.*(?:command not found|No such file)/i.test(msg)) {
           msg = "The privileged helper isn't installed or allowed — run install.sh from the plugin directory."
         }
         root.errorText = msg
@@ -576,6 +585,7 @@ Panel {
         Text {
           width: parent.width
           text: root.configCount + (root.configCount === 1 ? " config" : " configs") + " in " + root.configDir
+            + " · DNS: " + (root.dnsMode === "proton" ? "Proton" : "Omarchy")
           color: Qt.darker(root.barForeground, 1.6)
           font.family: root.bar ? root.bar.fontFamily : Style.font.family
           font.pixelSize: Style.font.caption

@@ -158,10 +158,15 @@ function configOptions(configs) {
   })
 }
 
-// Trims and takes the last non-empty line of a command's output, for a
-// compact error banner.
+// Compact error banner from a command's output. wg-quick prefixes every
+// command it runs with "[#] " and, on failure, echoes its rollback
+// (`ip link delete ...`) last — skip those echoes so the banner is the
+// actual error. If every line is a "[#] " echo, fall back to the last line.
 function lastMessageLine(raw) {
   var lines = String(raw || "").split("\n").map(function(l) { return l.trim() }).filter(function(l) { return l !== "" })
+  for (var i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].indexOf("[#] ") !== 0) return lines[i]
+  }
   return lines.length > 0 ? lines[lines.length - 1] : ""
 }
 

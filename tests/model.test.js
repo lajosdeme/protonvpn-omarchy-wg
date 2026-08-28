@@ -203,3 +203,21 @@ test("lastMessageLine returns the final non-empty trimmed line", () => {
   assert.equal(M.lastMessageLine(""), "")
   assert.equal(M.lastMessageLine(null), "")
 })
+
+test("lastMessageLine skips wg-quick [#] command echoes so rollback is not the banner", () => {
+  const transcript = [
+    "[#] ip link set mtu 1420 up dev omarchy-ES",
+    "[#] resolvconf -a omarchy-ES -m 0 -x",
+    "/usr/bin/wg-quick: line 32: resolvconf: orden no encontrada",
+    "[#] ip link delete dev omarchy-ES",
+    ""
+  ].join("\n")
+  assert.equal(M.lastMessageLine(transcript), "/usr/bin/wg-quick: line 32: resolvconf: orden no encontrada")
+})
+
+test("lastMessageLine falls back to the last [#] echo when that is all wg-quick printed", () => {
+  assert.equal(
+    M.lastMessageLine("[#] ip link add dev omarchy-ES type wireguard\n[#] wg setconf omarchy-ES /dev/fd/63\n"),
+    "[#] wg setconf omarchy-ES /dev/fd/63"
+  )
+})

@@ -5,8 +5,9 @@
 #   2. Installs bin/protonvpn-wg-toggle as root into
 #      /usr/local/lib/protonvpn-omarchy-wg/ and lets members of `wheel` run
 #      that one command without a password. The wrapper only accepts
-#      `up|down <name>` for a root-owned config inside /etc/wireguard, so the
-#      grant cannot be turned into "run any WireGuard config as root".
+#      `up|down <name> [omarchy|proton]` for a root-owned config inside
+#      /etc/wireguard, so the grant cannot be turned into "run any WireGuard
+#      config as root".
 #   3. Makes /etc/wireguard readable by `wheel` only (root:wheel, 750/640),
 #      so the widget can list configs and read server names while private
 #      keys stay hidden from other users.
@@ -53,6 +54,26 @@ confirm() {
   local reply
   read -r -p "$1 [y/N] " reply
   [[ $reply == [yY]* ]]
+}
+
+# Proton download names look like protonvpn_<user>-ES-74. Prefer omarchy-ES,
+# then omarchy-ES-74 if that name is already taken and still fits in 15 chars.
+suggest_ifname() {
+  local base=$1 cc num suggested
+  if [[ $base =~ (^|[^A-Za-z])([A-Za-z]{2})-([0-9]+)$ ]]; then
+    cc=${BASH_REMATCH[2]^^}
+    num=${BASH_REMATCH[3]}
+    suggested="omarchy-$cc"
+    if [[ -e $DESTDIR$CONFIG_DIR/$suggested.conf ]]; then
+      local alt="omarchy-$cc-$num"
+      if (( ${#alt} <= 15 )); then
+        suggested=$alt
+      fi
+    fi
+    printf '%s\n' "$suggested"
+    return
+  fi
+  printf '%s\n' "omarchy-vpn"
 }
 
 [[ $EUID -eq 0 ]] && die "Run as your normal user, not root (sudo is used where needed)."
@@ -123,10 +144,22 @@ if (( ${#confs[@]} )); then
   sudo chown root:wheel "${confs[@]}"
   sudo chmod 640 "${confs[@]}"
   ok "${#confs[@]} config(s) set to root:wheel 640"
+  # Proton's download page names files protonvpn_<user>-<CC>-<N>.conf,
+  # which is longer than IFNAMSIZ-1 (15). The wrapper refuses those names.
+  for conf in "${confs[@]}"; do
+    base=$(basename -- "$conf" .conf)
+    if (( ${#base} > 15 )); then
+      suggested=$(suggest_ifname "$base")
+      warn "$base.conf is ${#base} characters; kernel interface names are at most 15."
+      echo "  The widget will not be able to use this file until you rename it, e.g.:"
+      echo "    sudo mv $CONFIG_DIR/$base.conf $CONFIG_DIR/$suggested.conf"
+    fi
+  done
 else
   warn "No .conf files in $CONFIG_DIR yet."
   echo "  Download WireGuard configs at https://account.protonvpn.com/downloads (platform: GNU/Linux),"
-  echo "  then: sudo install -o root -g wheel -m 640 ~/Downloads/*.conf $CONFIG_DIR/"
+  echo "  rename them to ≤15 characters (Proton's default names are longer), then:"
+  echo "    sudo install -o root -g wheel -m 640 ~/Downloads/omarchy-XX.conf $CONFIG_DIR/"
 fi
 
 if [[ -n $DESTDIR ]]; then

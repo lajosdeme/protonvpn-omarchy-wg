@@ -30,7 +30,7 @@ instead.
 ## Requirements
 
 - Omarchy 4.x (Quattro shell)
-- `wireguard-tools`, `libnotify`, `iproute2`, `bash` (standard on Omarchy)
+- `wireguard-tools`, `libnotify`, `iproute2`, `bash` (the first two are installed by `install.sh`)
 - Your user in the `wheel` group
 - Proton VPN WireGuard configs in `/etc/wireguard/*.conf`
 
@@ -66,17 +66,42 @@ hot-reload a widget whose files were replaced by a git pull.
 
 1. Sign in at <https://account.protonvpn.com/downloads>
 2. **WireGuard configuration** → platform **GNU/Linux** → pick servers → download
-3. Install them:
+3. Rename them to ≤15 characters and install. Proton's download page names
+   files like `protonvpn_<user>-ES-74.conf` (always longer than the kernel
+   interface-name limit of 15), so a verbatim copy into `/etc/wireguard` is
+   refused by the toggle wrapper:
 
 ```sh
-sudo install -o root -g wheel -m 640 ~/Downloads/*.conf /etc/wireguard/
+sudo install -o root -g wheel -m 640 \
+  ~/Downloads/protonvpn_*-ES-74.conf /etc/wireguard/omarchy-ES.conf
 ```
 
 Name them however you like (`omarchy-US.conf`, `nl-1.conf`, ...) — letters,
-digits, `-`, `_`, `.`; up to 15 characters (a kernel interface-name limit). The
-widget reads the country from the Proton server comment inside the file.
+digits, `-`, `_`, `.`; up to 15 characters. The widget reads the country from
+the Proton server comment inside the file. `install.sh` also warns about any
+already-installed file whose name is too long.
 
 Move the widget with `omarchy bar move io.github.lajosdeme.protonvpn-wireguard --section right`.
+
+### DNS
+
+Proton's configs include a `DNS =` line. Raw `wg-quick` would apply that via
+`resolvconf`, which fights Omarchy's systemd-resolved (typically Cloudflare
+through `omarchy setup dns`). The widget never does that.
+
+The **DNS while connected** setting (widget settings, or `dns` in
+`~/.config/omarchy/shell.json`) chooses the resolver. Default is **Omarchy**:
+
+| Setting | Resolver while the tunnel is up |
+|---------|----------------------------------|
+| `Omarchy` (default) | Whatever systemd-resolved already uses — Cloudflare, Google, DHCP, or custom |
+| `Proton` | The `DNS =` servers from the WireGuard config, applied with `resolvectl` on the tunnel |
+
+The tunnel itself does not change: with a full-tunnel `AllowedIPs`
+(`0.0.0.0/0, ::/0`), DNS queries still go through the encrypted tunnel either
+way. Reconnect after changing the setting. Do not run `resolvconf -u` or strip
+`DNS =` from the files; the helper strips that line at connect time and leaves
+`/etc/resolv.conf` alone.
 
 ## Remove
 
@@ -97,6 +122,7 @@ Per-widget settings live in `~/.config/omarchy/shell.json` on the widget entry:
 |----------------------|------------------|--------------------------------------------|
 | `configDir`          | `/etc/wireguard` | Directory scanned for `*.conf`             |
 | `refreshIntervalSec` | `15`             | Status poll interval while the panel is closed |
+| `dns`                | `Omarchy`        | `Omarchy` keeps systemd-resolved; `Proton` uses the config's `DNS =` servers |
 
 ## Security notes
 
@@ -104,12 +130,14 @@ Per-widget settings live in `~/.config/omarchy/shell.json` on the widget entry:
   Review `Panel.qml`, `Model.js`, and `bin/protonvpn-wg-toggle` before enabling.
 - **What the sudoers rule grants.** Only `/usr/local/lib/protonvpn-omarchy-wg/protonvpn-wg-toggle`
   (root-owned, not writable by `wheel`). The wrapper accepts exactly
-  `up|down <name>`, requires `<name>` to match `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`
-  (no slashes, so it can never be a path), and requires
-  `/etc/wireguard/<name>.conf` to exist, be owned by root, and not be
-  group/world-writable before it `exec`s `wg-quick`. That closes the obvious
-  hole of granting `wg-quick` directly, where any wheel process could point it
-  at its own config file and have `PreUp` hooks run as root.
+  `up|down <name> [omarchy|proton]`, requires `<name>` to match
+  `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$` (no slashes, so it can never be a
+  path), and requires `/etc/wireguard/<name>.conf` to exist, be owned by root,
+  and not be group/world-writable. It then writes a DNS-stripped copy under
+  `/run` and `exec`s `wg-quick` on that helper-owned file — never on a
+  user-supplied path. That closes the obvious hole of granting `wg-quick`
+  directly, where any wheel process could point it at its own config file and
+  have `PreUp` hooks run as root.
 - **Residual risk you accept:** any process running as your user can toggle
   your VPN tunnels without a password. It cannot pick which config file runs,
   only which of the root-owned ones in `/etc/wireguard` — and it can't write
