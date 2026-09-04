@@ -27,6 +27,15 @@ Panel {
   // `up|down <name>` for root-owned configs in the config dir and refuses paths.
   readonly property string toggleHelper: "/usr/local/lib/protonvpn-omarchy-wg/protonvpn-wg-toggle"
 
+  // Panel content is painted on the popup surface, so it uses the theme
+  // foreground. `barForeground` is the bar's adaptive-contrast color — right
+  // for a glyph sitting directly on the wallpaper, but dark-on-dark inside
+  // the popup whenever the bar runs transparent over a light background.
+  readonly property color foreground: bar ? bar.foreground : Color.foreground
+  readonly property color dim: Qt.darker(foreground, 1.4)
+  readonly property color dimmer: Qt.darker(foreground, 1.6)
+  readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+
   // name -> { name, server, endpoint, countryCode, free }
   property var configs: ({})
   property bool configsLoaded: false
@@ -370,12 +379,12 @@ Panel {
                 : "") + "WireGuard · " + root.activeName)
             : "Not connected to Proton VPN"
           detail: root.connected && root.activeConfig ? root.activeConfig.endpoint : ""
-          foreground: root.barForeground
-          fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+          foreground: root.foreground
+          fontFamily: root.fontFamily
           iconComponent: Component {
             ProtonIcon {
               iconSize: Style.font.display
-              color: root.barForeground
+              color: root.foreground
               opacity: root.connected ? 1.0 : 0.45
               Behavior on opacity { NumberAnimation { duration: 160 } }
             }
@@ -384,7 +393,7 @@ Panel {
             PanelActionButton {
               iconText: ""
               tooltipText: "Refresh"
-              foreground: root.barForeground
+              foreground: root.foreground
               onClicked: root.refreshAll()
             }
           }
@@ -395,14 +404,14 @@ Panel {
           width: parent.width
           text: root.errorText
           color: root.bar ? root.bar.urgent : Color.urgent
-          font.family: root.bar ? root.bar.fontFamily : Style.font.family
+          font.family: root.fontFamily
           font.pixelSize: Style.font.caption
           wrapMode: Text.WordWrap
         }
 
-        PanelSeparator { visible: root.connected; foreground: root.barForeground }
+        PanelSeparator { visible: root.connected; foreground: root.foreground }
 
-        PanelSectionHeader { visible: root.connected; text: "Connection stats"; foreground: root.barForeground }
+        PanelSectionHeader { visible: root.connected; text: "Connection stats"; foreground: root.foreground }
 
         GridLayout {
           visible: root.connected
@@ -413,60 +422,60 @@ Panel {
 
           Text {
             text: "Connected for"
-            color: Qt.darker(root.barForeground, 1.4)
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            color: root.dim
+            font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
           Text {
             text: { var _tick = root.elapsedTick; return root.connectedSince > 0 ? Model.formatDuration(Date.now() / 1000 - root.connectedSince) : "--" }
-            color: root.barForeground
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            color: root.foreground
+            font.family: root.fontFamily
             font.pixelSize: Style.font.body
           }
 
           Text {
             text: "Tunnel IP"
-            color: Qt.darker(root.barForeground, 1.4)
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            color: root.dim
+            font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
           Text {
             text: root.tunnelIp || "--"
-            color: root.barForeground
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            color: root.foreground
+            font.family: root.fontFamily
             font.pixelSize: Style.font.body
           }
 
           Text {
             text: "Download"
-            color: Qt.darker(root.barForeground, 1.4)
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            color: root.dim
+            font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
           Text {
             text: Model.formatRate(root.downloadRate) + " · " + Model.formatBytes(root.tunnelRxBytes) + " total"
-            color: root.barForeground
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            color: root.foreground
+            font.family: root.fontFamily
             font.pixelSize: Style.font.body
           }
 
           Text {
             text: "Upload"
-            color: Qt.darker(root.barForeground, 1.4)
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            color: root.dim
+            font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
           Text {
             text: Model.formatRate(root.uploadRate) + " · " + Model.formatBytes(root.tunnelTxBytes) + " total"
-            color: root.barForeground
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            color: root.foreground
+            font.family: root.fontFamily
             font.pixelSize: Style.font.body
           }
         }
 
-        PanelSeparator { foreground: root.barForeground }
+        PanelSeparator { foreground: root.foreground }
 
-        PanelSectionHeader { text: "Quick connect"; foreground: root.barForeground }
+        PanelSectionHeader { text: "Quick connect"; foreground: root.foreground }
 
         RowLayout {
           width: parent.width
@@ -478,8 +487,8 @@ Panel {
               ? "Connecting…"
               : (root.targetName ? "Connect " + root.shortLabelFor(root.targetName) : "No configs")
             iconText: ""
-            foreground: root.barForeground
-            fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+            foreground: root.foreground
+            fontFamily: root.fontFamily
             bordered: true
             enabled: !root.busy && root.targetName !== ""
             onClicked: root.connectTarget()
@@ -489,8 +498,8 @@ Panel {
             visible: root.connected
             text: root.busy && root.pendingAction === "disconnect" ? "Disconnecting…" : "Disconnect"
             iconText: ""
-            foreground: root.barForeground
-            fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+            foreground: root.foreground
+            fontFamily: root.fontFamily
             bordered: true
             enabled: !root.busy
             onClicked: root.disconnectVpn()
@@ -499,9 +508,9 @@ Panel {
           Item { Layout.fillWidth: true }
         }
 
-        PanelSeparator { foreground: root.barForeground }
+        PanelSeparator { foreground: root.foreground }
 
-        PanelSectionHeader { text: "Choose a destination"; foreground: root.barForeground }
+        PanelSectionHeader { text: "Choose a destination"; foreground: root.foreground }
 
         SearchableDropdown {
           id: destinationDropdown
@@ -513,8 +522,8 @@ Panel {
           label: "Server config"
           placeholderText: "Search countries or servers…"
           triggerLabel: root.configsLoaded ? "" : "Loading configs…"
-          foreground: root.barForeground
-          fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+          foreground: root.foreground
+          fontFamily: root.fontFamily
           enabled: !root.busy
           onChanged: function(value) { root.selectConfig(value) }
         }
@@ -529,7 +538,7 @@ Panel {
             wrapMode: Text.WordWrap
             text: "No WireGuard configs found in " + root.configDir + "."
             color: root.bar ? root.bar.urgent : Color.urgent
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
 
@@ -537,8 +546,8 @@ Panel {
             width: parent.width
             wrapMode: Text.WordWrap
             text: "Download configs from account.protonvpn.com → Downloads → WireGuard configuration (GNU/Linux), install them as root:wheel 640 into " + root.configDir + ", then refresh. If the directory is not readable, run install.sh from the plugin repo."
-            color: Qt.darker(root.barForeground, 1.4)
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            color: root.dim
+            font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
         }
@@ -554,8 +563,8 @@ Panel {
             text: root.selectedName
               ? "Will connect to: " + root.labelFor(root.selectedName)
               : "Pick a config above, or use Quick connect."
-            color: Qt.darker(root.barForeground, 1.4)
-            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+            color: root.dim
+            font.family: root.fontFamily
             font.pixelSize: Style.font.caption
           }
 
@@ -565,8 +574,8 @@ Panel {
               ? "Connecting…"
               : (root.connected && root.selectedName === root.activeName ? "Connected" : "Connect")
             iconText: ""
-            foreground: root.barForeground
-            fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+            foreground: root.foreground
+            fontFamily: root.fontFamily
             bordered: true
             enabled: !root.busy && root.selectedName !== "" && root.selectedName !== root.activeName
             onClicked: root.connectTo(root.selectedName)
@@ -576,8 +585,8 @@ Panel {
         Text {
           width: parent.width
           text: root.configCount + (root.configCount === 1 ? " config" : " configs") + " in " + root.configDir
-          color: Qt.darker(root.barForeground, 1.6)
-          font.family: root.bar ? root.bar.fontFamily : Style.font.family
+          color: root.dimmer
+          font.family: root.fontFamily
           font.pixelSize: Style.font.caption
           horizontalAlignment: Text.AlignRight
         }
